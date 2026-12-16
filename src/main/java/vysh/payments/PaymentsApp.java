@@ -26,9 +26,9 @@ public final class PaymentsApp {
                 .post("/accounts/top-up", ctx -> {
                     String user = Http.user(ctx);
                     long amount = Http.amount(Http.body(ctx, TopUp.class).amount());
-                    long balance = payments.topUp(user, amount).orElseThrow(() ->
-                            payments.balance(user).isPresent() ? new ConflictResponse("Превышен лимит счёта")
-                                    : new NotFoundResponse("Счёт не найден"));
+                    if (payments.balance(user).isEmpty()) throw new NotFoundResponse("Счёт не найден");
+                    long balance = payments.topUp(user, amount)
+                            .orElseThrow(() -> new ConflictResponse("Превышен лимит счёта"));
                     ctx.json(new Account(user, balance));
                 })
                 .get("/accounts/balance", ctx -> {
