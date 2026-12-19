@@ -1,0 +1,110 @@
+{
+  "info": {
+    "name": "ВышМаркет",
+    "description": "Запустите все запросы по порядку в Collection Runner. Первый запрос выбирает нового пользователя. Суммы указаны в копейках.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "base", "value": "http://localhost:8080"},
+    {"key": "user_id", "value": ""},
+    {"key": "id", "value": ""}
+  ],
+  "event": [{
+    "listen": "test",
+    "script": {
+      "type": "text/javascript",
+      "exec": [
+        "const path = pm.request.url.getPath();",
+        "const create = pm.request.method === 'POST' && path !== '/accounts/top-up';",
+        "pm.test('HTTP-статус', () => pm.response.to.have.status(create ? 201 : 200));",
+        "const payload = pm.response.json();",
+        "const vars = pm.collectionVariables;",
+        "if (create && path === '/orders') {",
+        "  pm.test('Новый заказ', () => {",
+        "    pm.expect(payload.status).to.eql('NEW');",
+        "    pm.expect(payload.id).to.be.a('string').and.not.empty;",
+        "  });",
+        "  vars.set('id', payload.id);",
+        "  vars.set('retries', 0);",
+        "}",
+        "if (path.startsWith('/orders/')) {",
+        "  const retries = Number(vars.get('retries'));",
+        "  if (payload.status === 'NEW' && retries < 30) {",
+        "    vars.set('retries', retries + 1);",
+        "    setTimeout(() => pm.execution.setNextRequest(pm.info.requestId), 300);",
+        "  } else {",
+        "    pm.test('Результат оплаты', () => {",
+        "      pm.expect(payload.id).to.eql(vars.get('id'));",
+        "      pm.expect(payload.status).to.eql(vars.get('expected'));",
+        "    });",
+        "  }",
+        "}"
+      ]
+    }
+  }],
+  "item": [
+    {
+      "name": "1. Открыть счёт",
+      "event": [{"listen": "prerequest", "script": {"type": "text/javascript", "exec": [
+        "pm.collectionVariables.set('user_id', pm.variables.replaceIn('{{$guid}}'));"
+      ]}}],
+      "request": {"method": "POST", "url": "{{base}}/accounts?user_id={{user_id}}"}
+    },
+    {
+      "name": "2. Пополнить на 100 ₽",
+      "request": {
+        "method": "POST",
+        "url": "{{base}}/accounts/top-up?user_id={{user_id}}",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {"mode": "raw", "raw": "{\"amount\": 10000}"}
+      }
+    },
+    {
+      "name": "3. Заказать блокнот за 35 ₽",
+      "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+        "pm.collectionVariables.set('expected', 'FINISHED');"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{base}}/orders?user_id={{user_id}}",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {"mode": "raw", "raw": "{\"amount\": 3500, \"description\": \"Блокнот\"}"}
+      }
+    },
+    {
+      "name": "4. Дождаться успешной оплаты",
+      "request": {"method": "GET", "url": "{{base}}/orders/{{id}}?user_id={{user_id}}"}
+    },
+    {
+      "name": "5. Заказать кружку за 90 ₽ при остатке 65 ₽",
+      "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+        "pm.collectionVariables.set('expected', 'CANCELLED');"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{base}}/orders?user_id={{user_id}}",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {"mode": "raw", "raw": "{\"amount\": 9000, \"description\": \"Кружка\"}"}
+      }
+    },
+    {
+      "name": "6. Дождаться отмены заказа",
+      "request": {"method": "GET", "url": "{{base}}/orders/{{id}}?user_id={{user_id}}"}
+    },
+    {
+      "name": "7. Получить оба заказа",
+      "request": {"method": "GET", "url": "{{base}}/orders?user_id={{user_id}}"},
+      "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+        "const statuses = pm.response.json().map(order => order.status).sort();",
+        "pm.test('Один заказ оплачен, второй отменён', () => pm.expect(statuses).to.eql(['CANCELLED', 'FINISHED']));"
+      ]}}]
+    },
+    {
+      "name": "8. Проверить остаток 65 ₽",
+      "request": {"method": "GET", "url": "{{base}}/accounts/balance?user_id={{user_id}}"},
+      "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+        "pm.test('Списано только 35 ₽', () => pm.expect(pm.response.json().balance).to.eql(6500));"
+      ]}}]
+    }
+  ]
+}

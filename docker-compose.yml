@@ -1,0 +1,91 @@
+name: vyshmarket
+
+x-database: &database
+  image: postgres:16-alpine
+  environment:
+    POSTGRES_USER: market
+    POSTGRES_PASSWORD: market
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "market"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+x-service: &service
+  image: vyshmarket:local
+  restart: on-failure
+  healthcheck:
+    test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/8080"]
+    interval: 3s
+    timeout: 2s
+    retries: 20
+
+services:
+  gateway:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      orders: {condition: service_healthy}
+      payments: {condition: service_healthy}
+
+  orders:
+    <<: *service
+    build: .
+    pull_policy: build
+    command: vysh.orders.OrdersApp
+    environment:
+      DB_HOST: orders-db
+    depends_on:
+      orders-db: {condition: service_healthy}
+
+  payments:
+    <<: *service
+    pull_policy: never
+    command: vysh.payments.PaymentsApp
+    environment:
+      DB_HOST: payments-db
+    depends_on:
+      payments-db: {condition: service_healthy}
+
+  orders-db:
+    <<: *database
+    volumes:
+      - orders-data:/var/lib/postgresql/data
+
+  payments-db:
+    <<: *database
+    volumes:
+      - payments-data:/var/lib/postgresql/data
+
+  rabbit:
+    image: rabbitmq:4-alpine
+    hostname: rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: market
+      RABBITMQ_DEFAULT_PASS: market
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+
+  test-db:
+    <<: *database
+    profiles: [test]
+    tmpfs: /var/lib/postgresql/data
+
+  tests:
+    profiles: [test]
+    build:
+      context: .
+      target: build
+    environment:
+      DB_HOST: test-db
+    command: mvn -o -B test
+    depends_on:
+      test-db: {condition: service_healthy}
+
+volumes:
+  orders-data:
+  payments-data:
+  rabbit-data:

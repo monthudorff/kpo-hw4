@@ -1,0 +1,13 @@
+:80 {
+    @orders path /orders /orders/*
+    @accounts path /accounts /accounts/*
+    handle @orders {
+        reverse_proxy orders:8080
+    }
+    handle @accounts {
+        reverse_proxy payments:8080
+    }
+    handle {
+        respond 404
+    }
+}
